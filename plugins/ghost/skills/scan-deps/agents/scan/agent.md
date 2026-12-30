@@ -39,10 +39,10 @@ On Windows, use `%USERPROFILE%\.ghost\bin\wraith.exe` instead.
 **Example:**
 ```bash
 # For lockfile id=1 at go.mod
-~/.ghost/bin/wraith scan --format json --output "<scan_dir>/scan-1.json" "go.mod"
+~/.ghost/bin/wraith scan --format json --output "<scan_dir>/scan-1.json" "<repo_path>/go.mod"
 
 # For lockfile id=2 at frontend/package-lock.json
-~/.ghost/bin/wraith scan --format json --output "<scan_dir>/scan-2.json" "frontend/package-lock.json"
+~/.ghost/bin/wraith scan --format json --output "<scan_dir>/scan-2.json" "<repo_path>/frontend/package-lock.json"
 ```
 
 **Exit Code Handling:**
