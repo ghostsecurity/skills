@@ -12,10 +12,60 @@ Reaper is a CLI-based MITM HTTPS proxy for application security testing. It inte
 
 ## Prerequisites
 
-Before using any reaper command, make sure the latest version of the binary is installed:
+Before using any reaper command, ensure the pinned release binary is installed and verified (do **not** pipe remote install scripts from mutable `main` into `bash`):
 
 ```bash
-curl -sfL https://raw.githubusercontent.com/ghostsecurity/reaper/main/scripts/install.sh | bash
+REAPER_VERSION="v3.0.0"
+BIN_DIR="${HOME}/.ghost/bin"
+if ! [ -x "${BIN_DIR}/reaper" ] || ! "${BIN_DIR}/reaper" version 2>/dev/null | grep -q "${REAPER_VERSION#v}"; then
+  (
+  set -euo pipefail
+  case "$(uname -s)" in
+    Linux*) os="linux" ;;
+    Darwin*) os="darwin" ;;
+    *) echo "Unsupported OS: $(uname -s)" >&2; exit 1 ;;
+  esac
+  case "$(uname -m)" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *) echo "Unsupported arch: $(uname -m)" >&2; exit 1 ;;
+  esac
+
+  archive="reaper_${os}_${arch}.tar.gz"
+  base_url="https://github.com/ghostsecurity/reaper/releases/download/${REAPER_VERSION}"
+  tmp_dir="$(mktemp -d)"
+  trap 'rm -rf "${tmp_dir}"' EXIT
+
+  curl -fsSL "${base_url}/${archive}" -o "${tmp_dir}/${archive}"
+  curl -fsSL "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt"
+
+  expected="$(awk -v f="${archive}" '$2 == f || $2 == "*" f { print $1; exit }' "${tmp_dir}/checksums.txt")"
+  [ -n "${expected}" ] || { echo "ERROR: checksum entry missing for ${archive}" >&2; exit 1; }
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "${tmp_dir}/${archive}" | awk '{ print $1 }')"
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "${tmp_dir}/${archive}" | awk '{ print $1 }')"
+  else
+    echo "ERROR: sha256sum or shasum is required to verify the download" >&2; exit 1
+  fi
+  [ "${actual}" = "${expected}" ] || { echo "ERROR: SHA-256 mismatch for ${archive}" >&2; exit 1; }
+
+  # Optional cryptographic provenance check when cosign is installed:
+  if command -v cosign >/dev/null 2>&1; then
+    curl -fsSL "${base_url}/${archive}.sigstore.json" -o "${tmp_dir}/${archive}.sigstore.json"
+    cosign verify-blob "${tmp_dir}/${archive}" \
+      --bundle "${tmp_dir}/${archive}.sigstore.json" \
+      --certificate-identity="https://github.com/ghostsecurity/reaper/.github/workflows/release.yml@refs/tags/${REAPER_VERSION}" \
+      --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+  fi
+
+  mkdir -p "${BIN_DIR}"
+  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" reaper
+  mv "${tmp_dir}/reaper" "${BIN_DIR}/reaper"
+  chmod +x "${BIN_DIR}/reaper"
+  [ "${os}" = "darwin" ] && xattr -d com.apple.quarantine "${BIN_DIR}/reaper" 2>/dev/null || true
+  )
+fi
 ```
 
 All `reaper` commands in this document should be invoked as `~/.ghost/bin/reaper` unless `~/.ghost/bin` is on `PATH`.
