@@ -59,6 +59,7 @@ import urllib.request
 
 META_FILE = ".exo-skill-meta.json"
 API_PREFIX = "/api/v1"
+HTTP_TIMEOUT_SECONDS = 30
 
 
 CONFIG_DIR = pathlib.Path(
@@ -68,18 +69,42 @@ CONFIG_DIR = pathlib.Path(
 _profile: dict[str, str] = {}
 
 
+def _safe_child_path(base: pathlib.Path, rel_path: str) -> pathlib.Path:
+    """Resolve rel_path strictly inside base; reject absolute paths and traversal."""
+    if not rel_path or "\x00" in rel_path:
+        sys.exit(f"error: unsafe path rejected: {rel_path!r}")
+    normalized = rel_path.replace("\\", "/")
+    if normalized.startswith("/") or (len(normalized) >= 2 and normalized[1] == ":"):
+        sys.exit(f"error: absolute path rejected: {rel_path!r}")
+    base_resolved = base.resolve()
+    dest = (base_resolved / normalized).resolve()
+    try:
+        dest.relative_to(base_resolved)
+    except ValueError:
+        sys.exit(f"error: path escapes target directory: {rel_path!r}")
+    if dest == base_resolved:
+        sys.exit(f"error: invalid empty relative path: {rel_path!r}")
+    return dest
+
+
+def _escape_header_param(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "")
+
+
 def load_profile(name: str | None) -> None:
     """Populate _profile from CONFIG_DIR/<name>.env. Process env still wins."""
     if not name:
         return
-    path = CONFIG_DIR / f"{name}.env"
+    if "/" in name or "\\" in name or ".." in name or "\x00" in name:
+        sys.exit(f"error: invalid profile name {name!r}")
+    path = _safe_child_path(CONFIG_DIR, f"{name}.env")
     if not path.is_file():
         available = sorted(p.stem for p in CONFIG_DIR.glob("*.env"))
         sys.exit(
             f"error: no profile {name!r} at {path}"
             + (f"\navailable: {', '.join(available)}" if available else "")
         )
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -118,7 +143,7 @@ def request(method: str, path: str, body: dict | None = None) -> dict:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
             raw = resp.read()
             if not raw:
                 return {}
@@ -146,12 +171,15 @@ def post_multipart(path: str, fields: list[tuple], file_parts: list[tuple]) -> d
 
     for name, value in fields:
         emit(f"--{boundary}\r\n")
-        emit(f'Content-Disposition: form-data; name="{name}"\r\n\r\n')
+        emit(f'Content-Disposition: form-data; name="{_escape_header_param(name)}"\r\n\r\n')
         buf.extend(value.encode("utf-8"))
         buf.extend(crlf)
     for field_name, filename, content, content_type in file_parts:
         emit(f"--{boundary}\r\n")
-        emit(f'Content-Disposition: form-data; name="{field_name}"; filename="{filename}"\r\n')
+        emit(
+            f'Content-Disposition: form-data; name="{_escape_header_param(field_name)}"; '
+            f'filename="{_escape_header_param(filename)}"\r\n'
+        )
         emit(f"Content-Type: {content_type}\r\n\r\n")
         buf.extend(content)
         buf.extend(crlf)
@@ -167,7 +195,7 @@ def post_multipart(path: str, fields: list[tuple], file_parts: list[tuple]) -> d
         headers["X-Workspace-Id"] = workspace_id
     req = urllib.request.Request(url, data=bytes(buf), method="POST", headers=headers)
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECONDS) as resp:
             raw = resp.read()
             if not raw:
                 return {}
@@ -353,9 +381,9 @@ def cmd_download(args: argparse.Namespace) -> None:
 
     for f in text_files:
         path = f["path"]
+        dest = _safe_child_path(out, path)
         query = urllib.parse.urlencode({"path": path})
         body = request("GET", f"/skills/{skill_id}/versions/{version_id}/content?{query}")
-        dest = out / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(body.get("content", ""), encoding="utf-8")
         print(f"  wrote {dest}")
@@ -387,6 +415,7 @@ def cmd_upload(args: argparse.Namespace) -> None:
     skill_id = skill["id"]
 
     base_version_id = None
+    known_binaries: set[str] = set()
     meta_path = folder / META_FILE
     if not args.no_base and meta_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -396,6 +425,7 @@ def cmd_upload(args: argparse.Namespace) -> None:
                 f"but upload target is {skill_id}"
             )
         base_version_id = meta.get("version_id")
+        known_binaries = set(meta.get("binary_files") or [])
 
     files = []
     for entry in sorted(folder.rglob("*")):
@@ -407,6 +437,8 @@ def cmd_upload(args: argparse.Namespace) -> None:
         if any(part.startswith(".") for part in rel_parts):
             continue
         rel = entry.relative_to(folder).as_posix()
+        if base_version_id and rel in known_binaries:
+            continue
         try:
             content = entry.read_text(encoding="utf-8")
         except UnicodeDecodeError:
