@@ -22,7 +22,7 @@ claude --plugin_dir=path/to/fork/of/skills
 ## Running the Skill(s)
 
 ```
-/ghost:<skill-name>
+/ghost-<skill-name>
 ```
 
 ## Pull Requests
@@ -30,7 +30,7 @@ claude --plugin_dir=path/to/fork/of/skills
 - Keep PRs focused on a single change
 - Write clear, descriptive commit messages
 - Add tests for new functionality
-- Ensure `make test` and `make lint` pass
+- Verify any modified scripts and skills locally before submitting
 
 ## Reporting Bugs
 

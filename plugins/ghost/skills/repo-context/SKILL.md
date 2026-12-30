@@ -32,7 +32,8 @@ Do NOT use WebFetch or WebSearch. All work must use only local files in the repo
 
 Discover this skill's own directory so you can reference agent files:
 ```bash
-skill_dir=$(find . -path '*/skills/repo-context/SKILL.md' 2>/dev/null | head -1 | xargs dirname)
+skill_file="$(find "${CLAUDE_PLUGIN_ROOT:-}" "$HOME/.ghost/skills/plugins/ghost" "$HOME/.claude/plugins" . -path '*/skills/repo-context/SKILL.md' 2>/dev/null | head -1)"
+skill_dir="$(dirname "$skill_file")"
 echo "skill_dir=$skill_dir"
 ```
 

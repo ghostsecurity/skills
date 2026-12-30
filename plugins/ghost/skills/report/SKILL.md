@@ -19,7 +19,7 @@ $ARGUMENTS
 
 Run this Bash command to compute paths:
 ```bash
-repo_name=$(basename "$(pwd)") && remote_url=$(git remote get-url origin 2>/dev/null || pwd) && short_hash=$(printf '%s' "$remote_url" | git hash-object --stdin | cut -c1-8) && repo_id="${repo_name}-${short_hash}" && short_sha=$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d) && ghost_repo_dir="$HOME/.ghost/repos/${repo_id}" && scans_dir="${ghost_repo_dir}/scans/${short_sha}" && cache_dir="${ghost_repo_dir}/cache" && skill_dir=$(find . -path '*/skills/report/SKILL.md' 2>/dev/null | head -1 | xargs dirname) && echo "scans_dir=$scans_dir cache_dir=$cache_dir skill_dir=$skill_dir"
+repo_name=$(basename "$(pwd)") && remote_url=$(git remote get-url origin 2>/dev/null || pwd) && short_hash=$(printf '%s' "$remote_url" | git hash-object --stdin | cut -c1-8) && repo_id="${repo_name}-${short_hash}" && short_sha=$(git rev-parse --short HEAD 2>/dev/null || date +%Y%m%d) && ghost_repo_dir="$HOME/.ghost/repos/${repo_id}" && scans_dir="${ghost_repo_dir}/scans/${short_sha}" && cache_dir="${ghost_repo_dir}/cache" && skill_file=$(find "${CLAUDE_PLUGIN_ROOT:-}" "$HOME/.ghost/skills/plugins/ghost" "$HOME/.claude/plugins" . -path '*/skills/report/SKILL.md' 2>/dev/null | head -1) && skill_dir=$(dirname "$skill_file") && echo "scans_dir=$scans_dir cache_dir=$cache_dir skill_dir=$skill_dir"
 ```
 
 Store `scans_dir` (commit-level scan directory), `cache_dir`, and `skill_dir`.
@@ -103,7 +103,7 @@ For `deps` and `secrets` scan types, read `<scans_dir>/<type>/report.md` if pres
 - Statistics (candidates scanned, confirmed findings, false positives filtered)
 - Executive summary highlights
 
-Note: `code` does not produce a `report.md`. For code scan coverage, count the finding files in `<scans_dir>/code/findings/` directly. The "Candidates Scanned" count is the total number of finding files (all statuses). "Confirmed Findings" is the count with status `verified`, `confirmed`, or `unverified`. "False Positives Filtered" is the count with status `rejected`. Do NOT count clean file analyses from the nomination/analysis funnel — those never became findings.
+Note: `code` does not produce a `report.md`. For code scan coverage, count the finding files in `<scans_dir>/code/findings/` directly. The "Candidates Scanned" count is the total number of finding files (all statuses). "Confirmed Findings" is the count with status `verified` or `unverified`. "False Positives Filtered" is the count with status `rejected`. Do NOT count clean file analyses from the nomination/analysis funnel — those never became findings.
 
 If a per-scan report does not exist for deps or secrets, note it as unavailable.
 
